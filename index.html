@@ -148,7 +148,7 @@
 
 <script>
   // ▼▼▼ 꼭 바꾸세요: Apps Script 웹앱 배포 후 받은 주소 (…/exec 로 끝남) ▼▼▼
-  const API_URL = 'const API_URL = '  const API_URL = 'https://script.google.com/macros/s/AKfycb……/exec';';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbyuYrxKAv4lZ1N3m9N2evU81yxzkHBcXs4VjFDr2JCjva4RfNx8Eku1tLNpgNHcpjoy/exec';
   // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
   const MAX_PHOTOS = 20;
@@ -325,14 +325,18 @@
     ? '이 브라우저에서는 🎤 버튼이 안 돼요. 키보드의 🎤 마이크 버튼을 눌러 말하면 입력돼요.'
     : (IS_MAC ? '이 브라우저에서는 🎤 버튼이 안 돼요. 🎤(F5) 키 또는 Fn 두 번으로 받아쓰기를 켜고 말해 주세요.'
               : '이 브라우저에서는 🎤 버튼이 안 돼요. 칸을 누른 뒤 Windows 키 + H 를 누르고 말해 주세요. (크롬·엣지에서는 🎤 버튼이 동작해요)');
-  let rec = null, recBtn = null;
+  // 상태: 사용자가 "그만"을 누를 때까지 계속 듣기 (브라우저가 중간에 끊으면 자동으로 다시 시작)
+  let rec = null, recBtn = null, wantOn = false, quickEnds = 0, session = 0;
 
-  function stopMic() { if (rec) { try { rec.stop(); } catch (e) {} } }
+  function stopMic() {
+    wantOn = false;
+    if (rec) { try { rec.stop(); } catch (e) {} }
+  }
 
   function resetMicUI() {
     document.querySelectorAll('.mic').forEach(b => { b.classList.remove('on'); b.textContent = '🎤 말하기'; });
     document.querySelectorAll('.interim').forEach(d => d.textContent = '');
-    rec = null; recBtn = null;
+    rec = null; recBtn = null; wantOn = false;
   }
 
   function fallbackDictation(field, text) {
@@ -342,53 +346,95 @@
     showMsg('🎤 ' + (text || KEYBOARD_TIP), true);
   }
 
+  // 오류 코드별 안내. 반환값이 있으면 더 시도하지 않고 멈춤
+  function micErrorText(code) {
+    switch (code) {
+      case 'not-allowed':
+      case 'service-not-allowed':
+        return '마이크가 차단돼 있어요. 주소창 왼쪽 자물쇠(또는 설정) → 마이크 → 허용으로 바꾼 뒤 다시 눌러 주세요.';
+      case 'network':
+        return '음성 인식 서버에 연결하지 못했어요. 네이버 웨일 등 일부 브라우저는 🎤 버튼을 지원하지 않아요. 크롬·엣지로 열거나, ' +
+               (IS_MOBILE ? '키보드의 🎤 버튼을 써 주세요.' : 'Windows 키 + H 를 눌러 말해 주세요.');
+      case 'audio-capture':
+        return '마이크를 찾지 못했어요. 마이크가 연결돼 있는지, 다른 앱이 마이크를 쓰고 있지 않은지 확인해 주세요.';
+      case 'language-not-supported':
+        return '이 브라우저는 한국어 음성 인식을 지원하지 않아요. ' + KEYBOARD_TIP;
+      default:
+        return null;   // no-speech, aborted 등은 자동 재시작으로 처리
+    }
+  }
+
+  function listen(btn, field, my) {
+    const interim = document.querySelector('.interim[data-for="' + btn.dataset.target + '"]');
+    const isLong = field.tagName === 'TEXTAREA';
+    const r = new SR();
+    r.lang = 'ko-KR';
+    r.continuous = true;
+    r.interimResults = true;
+    let startedAt = Date.now(), gotSomething = false;
+
+    r.onresult = e => {
+      if (my !== session) return;
+      gotSomething = true;
+      let partial = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) {
+          if (isLong) {
+            const cur = field.value;
+            field.value = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + t.trim();
+          } else {
+            field.value = t.trim();
+            wantOn = false;               // 현장명은 한 마디 듣고 끝
+            try { r.stop(); } catch (err) {}
+          }
+        } else {
+          partial += t;
+        }
+      }
+      if (interim) interim.textContent = partial ? '… ' + partial : '';
+    };
+
+    r.onerror = e => {
+      if (my !== session) return;
+      const text = micErrorText(e.error);
+      if (text) { wantOn = false; fallbackDictation(field, text + ' (오류: ' + e.error + ')'); }
+    };
+
+    r.onend = () => {
+      if (my !== session) return;   // 다른 칸으로 바꾼 뒤 끝난 이전 인식은 무시
+      if (!wantOn) { resetMicUI(); return; }
+      // 브라우저가 스스로 끊은 경우: 다시 듣기. 단, 아무것도 못 듣고 바로바로 끊기면 멈춤
+      quickEnds = (!gotSomething && Date.now() - startedAt < 1500) ? quickEnds + 1 : 0;
+      if (quickEnds >= 3) {
+        resetMicUI();
+        fallbackDictation(field, '음성 인식이 바로 꺼져요. 이 브라우저에서는 🎤 버튼이 동작하지 않는 것 같아요. ' + KEYBOARD_TIP);
+        return;
+      }
+      if (interim) interim.textContent = '';
+      try { listen(btn, field, my); } catch (err) { resetMicUI(); fallbackDictation(field); }
+    };
+
+    r.start();
+    rec = r;
+  }
+
   document.querySelectorAll('.mic').forEach(btn => {
     btn.addEventListener('click', () => {
       const field = $(btn.dataset.target);
       if (!SR) { fallbackDictation(field); return; }
       const wasThis = recBtn === btn;
-      if (rec) { stopMic(); if (wasThis) return; }
-
-      const interim = document.querySelector('.interim[data-for="' + btn.dataset.target + '"]');
-      const isLong = field.tagName === 'TEXTAREA';
-      const r = new SR();
-      r.lang = 'ko-KR';
-      r.continuous = isLong;        // 긴 칸은 계속 듣기, 현장명은 한 번만
-      r.interimResults = true;
-
-      r.onresult = e => {
-        let partial = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const t = e.results[i][0].transcript;
-          if (e.results[i].isFinal) {
-            if (isLong) {
-              const cur = field.value;
-              field.value = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + t.trim();
-            } else {
-              field.value = t.trim();
-            }
-          } else {
-            partial += t;
-          }
-        }
-        if (interim) interim.textContent = partial ? '… ' + partial : '';
-      };
-      r.onerror = e => {
-        if (e.error === 'not-allowed') {
-          fallbackDictation(field, '마이크가 차단돼 있어요. 주소창 왼쪽 자물쇠 → 마이크 → 허용으로 바꾼 뒤 다시 눌러 주세요.');
-        } else if (e.error === 'no-speech') {
-          showMsg('말소리가 들리지 않았어요. 다시 눌러서 말해 주세요.', true);
-        } else if (e.error !== 'aborted') {
-          fallbackDictation(field);
-        }
-      };
-      r.onend = resetMicUI;
+      if (rec || wantOn) { stopMic(); if (wasThis) return; }
 
       try {
-        r.start();
-        rec = r; recBtn = btn;
+        resetMicUI();
+        session++;
+        wantOn = true; quickEnds = 0; recBtn = btn;
         btn.classList.add('on'); btn.textContent = '⏹ 그만';
+        showMsg('🎤 듣고 있어요. 다 말한 뒤 "⏹ 그만"을 눌러 주세요.', false);
+        listen(btn, field, session);
       } catch (err) {
+        resetMicUI();
         fallbackDictation(field);
       }
     });
