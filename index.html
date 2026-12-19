@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f4e79">
+<meta name="robots" content="noindex">
+<title>현장 작업일지</title>
+<style>
+  :root { --main:#1f4e79; --bg:#f3f5f8; --line:#d6dbe3; --text:#1d2530; --muted:#6b7686; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:16px; }
+  header { background:var(--main); color:#fff; padding:16px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.8; }
+  header button { background:transparent; border:1px solid rgba(255,255,255,.5); color:#fff; border-radius:8px;
+         padding:6px 10px; font-size:13px; cursor:pointer; white-space:nowrap; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:560px){ .row { grid-template-columns:1fr; } }
+  label { display:block; font-size:14px; font-weight:600; margin:12px 0 6px; }
+  label .req { color:#d33; }
+  input, select, textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px;
+         font-size:16px; font-family:inherit; background:#fff; }
+  textarea { min-height:130px; resize:vertical; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--main); border-color:transparent; }
+  .photo-btns { display:flex; gap:10px; flex-wrap:wrap; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:12px 16px;
+         border-radius:8px; border:1px solid var(--main); background:#fff; color:var(--main);
+         font-size:15px; font-weight:600; cursor:pointer; flex:1; min-width:140px; }
+  .btn.primary { background:var(--main); color:#fff; width:100%; padding:16px; font-size:17px; margin-top:8px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:14px; text-align:center;
+          color:var(--muted); font-size:14px; margin-top:10px; }
+  .drop.over { border-color:var(--main); background:#eef4fb; }
+  .thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; margin-top:10px; }
+  .thumb { position:relative; aspect-ratio:1; border-radius:8px; overflow:hidden; background:#ddd; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb button { position:absolute; top:4px; right:4px; width:26px; height:26px; border-radius:50%;
+          border:none; background:rgba(0,0,0,.6); color:#fff; font-size:16px; line-height:1; cursor:pointer; }
+  .hint { font-size:13px; color:var(--muted); margin-top:6px; }
+  .msg { padding:12px; border-radius:8px; margin-top:12px; display:none; font-size:15px; }
+  .msg.ok { display:block; background:#e6f4ea; color:#1e6b34; }
+  .msg.err { display:block; background:#fdecea; color:#a52a1a; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .log { border-top:1px solid var(--line); padding:10px 0; }
+  .log:first-of-type { border-top:none; }
+  .log .meta { font-size:13px; color:var(--muted); }
+  .log .body { white-space:pre-wrap; margin-top:4px; font-size:15px; }
+  .log a { font-size:13px; color:var(--main); }
+  .hidden { display:none !important; }
+  .lbl { display:flex; align-items:center; justify-content:space-between; margin:12px 0 6px; }
+  .lbl label { margin:0; }
+  .mic { display:inline-flex; align-items:center; gap:4px; padding:6px 12px; border-radius:999px;
+         border:1px solid var(--line); background:#fff; color:var(--text); font-size:14px; cursor:pointer; }
+  .mic.on { background:#d93025; border-color:#d93025; color:#fff; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.6; } }
+  .interim { color:var(--muted); font-size:14px; margin-top:4px; font-style:italic; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>📋 현장 작업일지</h1>
+    <p>작성한 내용은 구글 시트에, 사진은 구글 드라이브에 저장됩니다.</p>
+  </div>
+  <button type="button" id="logoutBtn" class="hidden">비밀번호 변경</button>
+</header>
+
+<main>
+  <!-- 처음 한 번: 접속 비밀번호 입력 -->
+  <form id="keyCard" class="card hidden" autocomplete="off">
+    <h2>접속 비밀번호</h2>
+    <div class="hint">관리자에게 받은 비밀번호를 한 번만 입력하면 이 기기에 저장됩니다.</div>
+    <label for="keyInput">비밀번호</label>
+    <input type="password" id="keyInput" required>
+    <button type="submit" class="btn primary">확인</button>
+    <div class="msg" id="keyMsg"></div>
+  </form>
+
+  <div id="app" class="hidden">
+  <form id="f" class="card" autocomplete="off">
+    <div class="row">
+      <div>
+        <label for="date">작업일자 <span class="req">*</span></label>
+        <input type="date" id="date" required>
+      </div>
+      <div>
+        <div class="lbl"><label for="site">현장명 <span class="req">*</span></label>
+          <button type="button" class="mic" data-target="site">🎤 말하기</button></div>
+        <input type="text" id="site" list="siteList" placeholder="예: OO아파트 3동" required>
+        <datalist id="siteList"></datalist>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="writer">작성자</label>
+        <input type="text" id="writer" placeholder="이름">
+      </div>
+      <div class="row" style="gap:12px">
+        <div>
+          <label for="weather">날씨</label>
+          <select id="weather">
+            <option value="">선택</option>
+            <option>맑음</option><option>흐림</option><option>비</option><option>눈</option><option>바람</option>
+          </select>
+        </div>
+        <div>
+          <label for="workers">작업인원</label>
+          <input type="number" id="workers" min="0" inputmode="numeric" placeholder="명">
+        </div>
+      </div>
+    </div>
+
+    <div class="lbl"><label for="content">작업내용 <span class="req">*</span></label>
+      <button type="button" class="mic" data-target="content">🎤 말하기</button></div>
+    <textarea id="content" placeholder="오늘 진행한 작업을 적거나 🎤 버튼을 누르고 말해 주세요" required></textarea>
+    <div class="interim" data-for="content"></div>
+
+    <div class="lbl"><label for="notes">특이사항 / 내일 예정</label>
+      <button type="button" class="mic" data-target="notes">🎤 말하기</button></div>
+    <textarea id="notes" style="min-height:80px" placeholder="안전 이슈, 자재 반입, 내일 작업 등"></textarea>
+    <div class="interim" data-for="notes"></div>
+
+    <label>현장사진</label>
+    <div class="photo-btns">
+      <button type="button" class="btn" id="camBtn">📷 카메라로 촬영</button>
+      <button type="button" class="btn" id="galBtn">🖼️ 사진 선택</button>
+    </div>
+    <input type="file" id="camInput" accept="image/*" capture="environment" class="hidden">
+    <input type="file" id="galInput" accept="image/*" multiple class="hidden">
+    <div class="drop" id="drop">PC에서는 사진을 여기로 끌어다 놓아도 됩니다</div>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="hint">사진은 올리기 전에 자동으로 크기를 줄여 빠르게 전송합니다. (최대 20장)</div>
+
+    <button type="submit" class="btn primary" id="submitBtn">저장하기</button>
+    <div class="msg" id="msg"></div>
+  </form>
+
+  <section class="card">
+    <h2>최근 작업일지</h2>
+    <div id="logs"><div class="hint">불러오는 중…</div></div>
+  </section>
+  </div>
+</main>
+
+<script>
+  // ▼▼▼ 꼭 바꾸세요: Apps Script 웹앱 배포 후 받은 주소 (…/exec 로 끝남) ▼▼▼
+  const API_URL = 'https://script.google.com/macros/s/여기에-배포-ID/exec';
+  // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+  const MAX_PHOTOS = 20;
+  const MAX_SIDE = 1600;   // 사진 긴 변 최대 픽셀
+  const QUALITY = 0.8;     // JPEG 품질
+  const KEY_STORE = 'worklog_key';
+  const photos = [];       // { name, mimeType, base64, preview }
+  const $ = id => document.getElementById(id);
+
+  // ── 서버 호출 ──
+  // Content-Type을 text/plain으로 보내야 브라우저의 사전 확인(preflight) 없이 Apps Script로 전달됩니다.
+  async function callApi(action, data) {
+    if (API_URL.includes('여기에-배포-ID')) throw new Error('index.html의 API_URL에 Apps Script 웹앱 주소를 넣어 주세요.');
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: localStorage.getItem(KEY_STORE) || '', action, data })
+    });
+    let json;
+    try { json = await res.json(); }
+    catch (e) { throw new Error('서버 응답을 읽지 못했어요. 웹앱 액세스 권한이 "모든 사용자"인지 확인해 주세요.'); }
+    if (!json.ok && json.error === 'unauthorized') { askKey('비밀번호가 맞지 않아요. 다시 입력해 주세요.'); throw new Error('unauthorized'); }
+    if (!json.ok) throw new Error(json.error || '알 수 없는 오류');
+    return json;
+  }
+
+  // ── 비밀번호 ──
+  function askKey(message) {
+    localStorage.removeItem(KEY_STORE);
+    $('app').classList.add('hidden'); $('logoutBtn').classList.add('hidden');
+    $('keyCard').classList.remove('hidden');
+    const m = $('keyMsg');
+    if (message) { m.textContent = message; m.className = 'msg err'; } else { m.className = 'msg'; }
+    $('keyInput').value = ''; $('keyInput').focus();
+  }
+
+  async function start() {
+    $('keyCard').classList.add('hidden');
+    $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
+    await loadInit();
+  }
+
+  $('keyCard').addEventListener('submit', async e => {
+    e.preventDefault();
+    localStorage.setItem(KEY_STORE, $('keyInput').value.trim());
+    const m = $('keyMsg'); m.textContent = '확인 중…'; m.className = 'msg ok';
+    try { await callApi('init'); start(); }
+    catch (err) { if (err.message !== 'unauthorized') { m.textContent = err.message; m.className = 'msg err'; } }
+  });
+  $('logoutBtn').onclick = () => askKey();
+
+  // ── 기본값 ──
+  (function () {
+    const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    $('date').value = d.toISOString().slice(0, 10);
+    $('writer').value = localStorage.getItem('worklog_writer') || '';
+  })();
+
+  // ── 사진 ──
+  $('camBtn').onclick = () => $('camInput').click();
+  $('galBtn').onclick = () => $('galInput').click();
+  $('camInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  $('galInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+
+  async function addFiles(fileList) {
+    for (const file of Array.from(fileList)) {
+      if (!file.type.startsWith('image/')) continue;
+      if (photos.length >= MAX_PHOTOS) { showMsg('사진은 최대 ' + MAX_PHOTOS + '장까지 올릴 수 있어요.', true); break; }
+      try {
+        const dataUrl = await resizeImage(file);
+        photos.push({ name: file.name, mimeType: 'image/jpeg', base64: dataUrl.split(',')[1], preview: dataUrl });
+      } catch (err) {
+        showMsg('사진을 읽지 못했어요: ' + file.name, true);
+      }
+    }
+    renderThumbs();
+  }
+
+  function resizeImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        let { width: w, height: h } = img;
+        const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+        w = Math.round(w * scale); h = Math.round(h * scale);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', QUALITY));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(); };
+      img.src = url;
+    });
+  }
+
+  function renderThumbs() {
+    const box = $('thumbs'); box.innerHTML = '';
+    photos.forEach((p, i) => {
+      const d = document.createElement('div'); d.className = 'thumb';
+      d.innerHTML = '<img alt=""><button type="button" aria-label="삭제">×</button>';
+      d.querySelector('img').src = p.preview;
+      d.querySelector('button').onclick = () => { photos.splice(i, 1); renderThumbs(); };
+      box.appendChild(d);
+    });
+  }
+
+  // ── 저장 ──
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    stopMic();
+    const data = {
+      date: $('date').value,
+      site: $('site').value.trim(),
+      writer: $('writer').value.trim(),
+      weather: $('weather').value,
+      workers: $('workers').value,
+      content: $('content').value.trim(),
+      notes: $('notes').value.trim(),
+      photos: photos.map(p => ({ name: p.name, mimeType: p.mimeType, base64: p.base64 }))
+    };
+    if (!data.date || !data.site || !data.content) { showMsg('작업일자, 현장명, 작업내용은 꼭 입력해 주세요.', true); return; }
+    localStorage.setItem('worklog_writer', data.writer);
+
+    const btn = $('submitBtn');
+    btn.disabled = true; btn.textContent = photos.length ? '사진 업로드 중… (' + photos.length + '장)' : '저장 중…';
+    try {
+      const res = await callApi('save', data);
+      showMsg('✅ 저장했습니다' + (res.photoCount ? ' (사진 ' + res.photoCount + '장)' : '') + '.', false);
+      $('content').value = ''; $('notes').value = ''; $('workers').value = '';
+      photos.length = 0; renderThumbs();
+      loadInit();
+    } catch (err) {
+      if (err.message !== 'unauthorized') showMsg('저장 실패: ' + err.message + ' (입력한 내용은 그대로 있어요. 다시 눌러 주세요.)', true);
+    } finally {
+      btn.disabled = false; btn.textContent = '저장하기';
+    }
+  });
+
+  function showMsg(text, isErr) {
+    const m = $('msg'); m.textContent = text; m.className = 'msg ' + (isErr ? 'err' : 'ok');
+    m.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // ── 최근 기록 + 현장명 목록 ──
+  async function loadInit() {
+    try {
+      const { logs, sites } = await callApi('init');
+      $('siteList').innerHTML = sites.map(n => '<option value="' + esc(n) + '">').join('');
+      $('logs').innerHTML = !logs.length ? '<div class="hint">아직 기록이 없습니다.</div>' : logs.map(l =>
+        '<div class="log"><div class="meta">' + esc(l.date) + ' · <b>' + esc(l.site) + '</b>' +
+        (l.writer ? ' · ' + esc(l.writer) : '') + (l.weather ? ' · ' + esc(l.weather) : '') + '</div>' +
+        '<div class="body">' + esc(l.content) + '</div>' +
+        (l.folderUrl ? '<a href="' + esc(l.folderUrl) + '" target="_blank" rel="noopener">📁 사진 ' + esc(l.photoCount) + '장 보기</a>' : '') +
+        '</div>').join('');
+    } catch (err) {
+      if (err.message !== 'unauthorized') $('logs').innerHTML = '<div class="hint">기록을 불러오지 못했습니다: ' + esc(err.message) + '</div>';
+    }
+  }
+
+  // ── 음성 입력 (마이크) ──
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const IS_MAC = /Mac/i.test(navigator.platform) && !IS_MOBILE;
+  const KEYBOARD_TIP = IS_MOBILE
+    ? '이 브라우저에서는 🎤 버튼이 안 돼요. 키보드의 🎤 마이크 버튼을 눌러 말하면 입력돼요.'
+    : (IS_MAC ? '이 브라우저에서는 🎤 버튼이 안 돼요. 🎤(F5) 키 또는 Fn 두 번으로 받아쓰기를 켜고 말해 주세요.'
+              : '이 브라우저에서는 🎤 버튼이 안 돼요. 칸을 누른 뒤 Windows 키 + H 를 누르고 말해 주세요. (크롬·엣지에서는 🎤 버튼이 동작해요)');
+  let rec = null, recBtn = null;
+
+  function stopMic() { if (rec) { try { rec.stop(); } catch (e) {} } }
+
+  function resetMicUI() {
+    document.querySelectorAll('.mic').forEach(b => { b.classList.remove('on'); b.textContent = '🎤 말하기'; });
+    document.querySelectorAll('.interim').forEach(d => d.textContent = '');
+    rec = null; recBtn = null;
+  }
+
+  function fallbackDictation(field, text) {
+    field.focus();
+    const end = field.value.length;
+    try { field.setSelectionRange(end, end); } catch (e) {}
+    showMsg('🎤 ' + (text || KEYBOARD_TIP), true);
+  }
+
+  document.querySelectorAll('.mic').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const field = $(btn.dataset.target);
+      if (!SR) { fallbackDictation(field); return; }
+      const wasThis = recBtn === btn;
+      if (rec) { stopMic(); if (wasThis) return; }
+
+      const interim = document.querySelector('.interim[data-for="' + btn.dataset.target + '"]');
+      const isLong = field.tagName === 'TEXTAREA';
+      const r = new SR();
+      r.lang = 'ko-KR';
+      r.continuous = isLong;        // 긴 칸은 계속 듣기, 현장명은 한 번만
+      r.interimResults = true;
+
+      r.onresult = e => {
+        let partial = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) {
+            if (isLong) {
+              const cur = field.value;
+              field.value = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + t.trim();
+            } else {
+              field.value = t.trim();
+            }
+          } else {
+            partial += t;
+          }
+        }
+        if (interim) interim.textContent = partial ? '… ' + partial : '';
+      };
+      r.onerror = e => {
+        if (e.error === 'not-allowed') {
+          fallbackDictation(field, '마이크가 차단돼 있어요. 주소창 왼쪽 자물쇠 → 마이크 → 허용으로 바꾼 뒤 다시 눌러 주세요.');
+        } else if (e.error === 'no-speech') {
+          showMsg('말소리가 들리지 않았어요. 다시 눌러서 말해 주세요.', true);
+        } else if (e.error !== 'aborted') {
+          fallbackDictation(field);
+        }
+      };
+      r.onend = resetMicUI;
+
+      try {
+        r.start();
+        rec = r; recBtn = btn;
+        btn.classList.add('on'); btn.textContent = '⏹ 그만';
+      } catch (err) {
+        fallbackDictation(field);
+      }
+    });
+  });
+
+  // ── 시작 ──
+  if (localStorage.getItem(KEY_STORE)) start(); else askKey();
+</script>
+</body>
+</html>
